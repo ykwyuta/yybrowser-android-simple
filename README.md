@@ -87,4 +87,8 @@ cd rust && cargo test
 
 ## ライセンス
 
-GPL-3.0-or-later（yyeditor と同じ）。[LICENSE](LICENSE) を見てください。
+Copyright (C) 2026 Yuta Yukawa
+
+[GPL-3.0-or-later](LICENSE)（GNU General Public License の版 3 か、それ以降の版）です。無保証です。広告ブロックに使う yyeditor の `yy-adblock` が同じライセンスなので、それに合わせています。
+
+ほかのライブラリのライセンスは [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) にあります。

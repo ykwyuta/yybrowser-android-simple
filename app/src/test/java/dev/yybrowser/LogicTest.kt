@@ -4,6 +4,7 @@ import dev.yybrowser.data.Cells
 import dev.yybrowser.data.Credential
 import dev.yybrowser.data.Credentials
 import dev.yybrowser.data.Groups
+import dev.yybrowser.data.PrivateKeep
 import dev.yybrowser.data.SessionGroup
 import dev.yybrowser.data.LockCode
 import dev.yybrowser.data.ShotRule
@@ -112,6 +113,19 @@ class LogicTest {
         assertEquals(Next.GONE, away().step(19_000, null, false))
         // アプリが止められていて、過ぎてから戻った
         assertEquals(Next.GONE, away().step(60_000, cells(0.1f), false))
+    }
+
+    @Test
+    fun keepsPrivateLogins() {
+        val day = 86_400_000L
+        val now = 100 * day
+        assertFalse(PrivateKeep.NONE.holds(now, now))
+        assertTrue(PrivateKeep.WEEK.holds(now, now))
+        assertTrue(PrivateKeep.WEEK.holds(now - 7 * day + 1, now))
+        assertFalse(PrivateKeep.WEEK.holds(now - 7 * day, now))
+        assertTrue(PrivateKeep.MONTH.holds(now - 29 * day, now))
+        // 一度も使っていないもの
+        assertFalse(PrivateKeep.MONTH.holds(0, now))
     }
 
     @Test

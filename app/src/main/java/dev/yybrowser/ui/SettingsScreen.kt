@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.yybrowser.data.FilterList
+import dev.yybrowser.data.PrivateKeep
 import dev.yybrowser.web.Address
 import dev.yybrowser.web.Browser
 import kotlinx.serialization.json.Json
@@ -34,7 +36,15 @@ fun SettingsScreen(browser: Browser, changeCode: () -> Unit, back: () -> Unit) =
     val s = store.settings
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 80.dp)) {
         Section("プライバシー")
-        SwitchRow("プライベートを既定にする", s.privateByDefault, "新しいタブを、終わると消えるプライベートのタブで開きます") { v -> store.update { it.copy(privateByDefault = v) } }
+        SwitchRow("プライベートを既定にする", s.privateByDefault, "新しいタブを、プライベートのタブで開きます") { v -> store.update { it.copy(privateByDefault = v) } }
+        Text("プライベートのログインを残す期間", Modifier.padding(top = 8.dp))
+        Text("タブを閉じてもアプリを終えても、最後に使ってからこの間は、Cookie と保存データを残します。期間を過ぎたものは、次に開いたときに消します。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PrivateKeep.entries.forEach { k ->
+            Row(Modifier.fillMaxWidth().clickable { browser.keepPrivate(k) }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(s.privateKeep == k, { browser.keepPrivate(k) })
+                Text(k.label)
+            }
+        }
         OutlinedButton({ browser.wipeNormal(); browser.notice("通常のタブの Cookie と保存データを消しました") }) { Text("通常のタブのデータを消す") }
 
         Section("アプリのロック")

@@ -69,6 +69,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.yybrowser.data.Bookmark
+import dev.yybrowser.data.PrivateKeep
 import dev.yybrowser.data.Credential
 import dev.yybrowser.data.Sites
 import dev.yybrowser.images.Downloads
@@ -321,6 +322,7 @@ private fun BottomBar(browser: Browser, downloads: Downloads, shots: Shots, tab:
                         android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION),
                     )
                 }
+                item("キャッシュを使わずに再読み込み") { tab.reloadFresh() }
                 item(if (tab.desktop) "スマートフォン版で表示" else "PC 版で表示") { tab.switchDesktop() }
                 item("スクリーンショットを撮る") { shots.one(tab) }
                 if (shots.run == null) Sites.clean(tab.url)?.let { host -> item("自動スクリーンショット") { shooting = host } }
@@ -361,7 +363,10 @@ private fun Bookmarks(browser: Browser, tab: Tab, rename: (Bookmark) -> Unit) = 
             Text(if (tab.space == Space.Normal) "通常のタブ" else browser.label(tab.space), style = MaterialTheme.typography.headlineSmall)
             Text(
                 when (tab.space) {
-                    Space.Private -> "タブをすべて閉じるか、アプリを終えると、Cookie・保存データ・キャッシュを消します。ダウンロードしたファイルとブックマークは残ります。"
+                    Space.Private -> when (val keep = browser.store.settings.privateKeep) {
+                        PrivateKeep.NONE -> "タブをすべて閉じるか、アプリを終えると、Cookie・保存データ・キャッシュを消します。"
+                        else -> "ログインの状態を、最後に使ってから${keep.label.replace(" ", "")}間残します。今すぐ消すには、メニューの「プライベートのデータを消す」を選びます。"
+                    } + "ダウンロードしたファイルとブックマークは残ります。"
                     is Space.Group -> "このグループのタブだけで Cookie とログインの状態を共有します。アプリを終えても残ります。"
                     else -> "Cookie とログインの状態を残します。"
                 },

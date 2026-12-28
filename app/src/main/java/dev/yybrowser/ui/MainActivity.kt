@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         lock?.resumed = false
+        // 一覧から払って閉じられると、onStop の後では書き終わらないことがある
+        browser?.keepLogins()
         super.onPause()
     }
 

@@ -41,8 +41,10 @@ import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -144,6 +146,27 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
         desktop = !desktop
         applyUserAgent()
         web.reload()
+    }
+
+    /** キャッシュを使わない読み込みの進み具合 */
+    private enum class Fresh { NO, ASKED, LOADING }
+    private var fresh = Fresh.NO
+
+    /** ページも画像などの部品も、すべてサイトから取り直す。ログインの状態は変えない。 */
+    fun reloadFresh() {
+        browser.scope.launch {
+            // Service Worker が前に取ったものを返すことがあるので、登録を外す（ページが必要なら登録し直す）
+            web.evaluateJavascript(
+                "(async()=>{try{await(await navigator.serviceWorker.getRegistration())?.unregister()}catch{}self.yybFresh=1})()", null,
+            )
+            withTimeoutOrNull(1000) { while (eval("String(self.yybFresh)") != "1") delay(30) }
+            if (this@Tab !in browser.tabs) return@launch
+            fresh = Fresh.ASKED
+            web.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            // メモリーに残っている部品は、上の設定に関わらず使われる
+            web.clearCache(false)
+            web.reload()
+        }
     }
 
     fun load(target: String) {
@@ -312,6 +335,7 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
 
         override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
             page = u
+            if (fresh == Fresh.ASKED) fresh = Fresh.LOADING
             hasLogin = false
             asksNewPassword = false
             crashed = false
@@ -321,6 +345,10 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
         }
 
         override fun onPageFinished(view: WebView, u: String) {
+            if (fresh == Fresh.LOADING) {
+                fresh = Fresh.NO
+                view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+            }
             refresh()
         }
 

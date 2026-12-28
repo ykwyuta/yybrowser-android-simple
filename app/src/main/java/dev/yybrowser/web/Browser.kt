@@ -20,6 +20,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import dev.yybrowser.App
+import dev.yybrowser.data.PrivateKeep
 import dev.yybrowser.data.SessionGroup
 import dev.yybrowser.data.Store
 import dev.yybrowser.data.VaultIndex
@@ -107,12 +108,38 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
         when (space) {
             Space.Normal -> getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME)
             is Space.Group -> getOrCreateProfile(GROUP_PREFIX + space.id).also(::watch)
-            Space.Private -> privateProfile ?: getOrCreateProfile(PRIVATE_PREFIX + UUID.randomUUID()).also {
-                privateProfile = it
-                watch(it)
-            }
+            Space.Private -> privateProfile ?: openPrivate()
         }
     }.also { if (space != Space.Private) kept += it.cookieManager }
+
+    /** 残しているものがあれば続きを使い、なければ新しく作る */
+    private fun openPrivate(): Profile {
+        val name = store.settings.privateProfile.ifEmpty { PRIVATE_PREFIX + UUID.randomUUID() }
+        return ProfileStore.getInstance().getOrCreateProfile(name).also {
+            privateProfile = it
+            watch(it)
+            usePrivate()
+        }
+    }
+
+    /** 今使っているプライベートのデータを、設定した期間だけ残すように書いておく */
+    private fun usePrivate() {
+        val p = privateProfile ?: return
+        if (store.settings.privateKeep == PrivateKeep.NONE) return
+        store.update { it.copy(privateProfile = p.name, privateUsedAt = System.currentTimeMillis()) }
+    }
+
+    private val privateOpen get() = tabs.any { it.space == Space.Private }
+
+    fun keepPrivate(keep: PrivateKeep) {
+        store.update { it.copy(privateKeep = keep) }
+        when {
+            keep != PrivateKeep.NONE -> if (privateOpen) usePrivate()
+            // 開いているタブのものは、閉じたときに消す。途中で止められても、次の起動で消える
+            privateOpen -> store.update { it.copy(privateProfile = "") }
+            else -> wipePrivate()
+        }
+    }
 
     val defaultSpace get() = if (store.settings.privateByDefault) Space.Private else Space.Normal
 
@@ -126,6 +153,8 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
     }
 
     fun newTab(space: Space = defaultSpace, url: String? = null, opener: String? = null, source: String? = opener): Tab {
+        // 起動したまま、残す期間が過ぎていることがある
+        if (space == Space.Private && !privateOpen && !store.settings.run { privateKeep.holds(privateUsedAt) }) wipePrivate()
         val tab = Tab(this, space, profileOf(space), opener, source)
         val at = tabs.indexOf(current)
         tabs.add(if (at < 0) tabs.size else at + 1, tab)
@@ -151,7 +180,7 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
             tabs.getOrNull(at.coerceAtMost(tabs.size - 1))?.let(::select)
         }
         tab.destroy()
-        if (tab.space == Space.Private && tabs.none { it.space == Space.Private }) wipePrivate()
+        if (tab.space == Space.Private && !privateOpen) leavePrivate()
         if (tabs.isEmpty()) newTab()
     }
 
@@ -183,10 +212,26 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
         if (tabs.isEmpty()) newTab()
     }
 
+    /** プライベートのタブがなくなった。残す設定なら、ログインの状態だけを残す */
+    private fun leavePrivate() {
+        if (store.settings.privateKeep == PrivateKeep.NONE) return wipePrivate()
+        filled = null
+        usePrivate()
+        flushPrivate()
+        onWiped(Space.Private)
+    }
+
+    private fun flushPrivate() {
+        val cookies = privateProfile?.cookieManager ?: return
+        thread { cookies.flush() }
+    }
+
     private fun wipePrivate() {
-        val p = privateProfile ?: return
+        // 起動してからまだ開いていない、前回までのものも消す
+        val p = privateProfile ?: store.settings.privateProfile.takeIf { it.isNotEmpty() }?.let { ProfileStore.getInstance().getOrCreateProfile(it) } ?: return
         // 使ったプロファイルは起動中には消せないので、今は中身を空にし、入れ物は次の起動で消す
         privateProfile = null
+        store.update { it.copy(privateProfile = "") }
         filled = null
         wipe(p)
         onWiped(Space.Private)
@@ -220,6 +265,10 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
 
     /** ログインの直後にアプリが止められても残るよう、Cookie を書き出す。 */
     fun keepLogins() {
+        if (privateOpen && store.settings.privateKeep != PrivateKeep.NONE) {
+            usePrivate()
+            flushPrivate()
+        }
         val all = kept.toList()
         thread { all.forEach { it.flush() } }
     }
@@ -242,9 +291,10 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
     fun destroy() {
         leaveFullscreen()
         (ask as? Ask.HttpAuth)?.handler?.cancel()
+        val used = privateOpen
         tabs.forEach { it.destroy() }
         tabs.clear()
-        wipePrivate()
+        if (used) leavePrivate()
     }
 
     /** 描画のプロセスが落ちた WebView は使えないので、同じページのタブに置き換える。 */
@@ -432,9 +482,11 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
         const val PRIVATE_PREFIX = "private-"
         const val GROUP_PREFIX = "group-"
 
-        /** プライベートと、削除したグループのプロファイルを消す。どのプロファイルも使わないうちに呼ぶ。 */
+        /** 残す期間を過ぎたプライベートと、削除したグループのプロファイルを消す。どのプロファイルも使わないうちに呼ぶ。 */
         fun sweep(store: Store) = ProfileStore.getInstance().run {
-            allProfileNames.filter { it.startsWith(PRIVATE_PREFIX) }.forEach { runCatching { deleteProfile(it) } }
+            if (!store.settings.run { privateKeep.holds(privateUsedAt) }) store.update { it.copy(privateProfile = "") }
+            val keep = store.settings.privateProfile
+            allProfileNames.filter { it.startsWith(PRIVATE_PREFIX) && it != keep }.forEach { runCatching { deleteProfile(it) } }
             val done = store.settings.goneGroups.filter { runCatching { deleteProfile(GROUP_PREFIX + it) }.isSuccess }
             store.update { it.copy(goneGroups = it.goneGroups - done.toSet()) }
         }

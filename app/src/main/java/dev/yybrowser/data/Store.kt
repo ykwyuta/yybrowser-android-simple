@@ -19,6 +19,10 @@ data class Bookmark(val title: String, val url: String)
 @Serializable
 data class Settings(
     val privateByDefault: Boolean = true,
+    val privateKeep: PrivateKeep = PrivateKeep.WEEK,
+    /** 残しているプライベートのプロファイルの名前（なければ空）と、最後に使ったとき */
+    val privateProfile: String = "",
+    val privateUsedAt: Long = 0,
     val sound: Boolean = false,
     /** 画面から色を抜く */
     val grayscale: Boolean = false,

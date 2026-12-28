@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 盾の中の山並み -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,28 L76,36 L76,54 C76,67 67,76 54,81 C41,76 32,67 32,54 L32,36 Z M37,57 L47,45 L54,54 L60,48 L71,59 C69,67 63,72 54,75.5 C45,72 39,66 37,57 Z" />
+</vector>

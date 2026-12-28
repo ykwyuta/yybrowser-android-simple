@@ -1,0 +1,32 @@
+[package]
+name = "yybrowser-core"
+description = "JNI bridge for yybrowser on Android: ad blocking (yy-adblock) and encrypted credential backups"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "yybrowser"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+argon2 = "0.5"
+# 広告ブロックは yyeditor の Windows 版 yybrowser と同じクレートをそのまま使う
+yy-adblock = { git = "https://github.com/ykwyuta/yyeditor", rev = "1f4cece9b858f81c0b4469e463a534f8eaa57b1a" }
+chacha20poly1305 = "0.10"
+jni = "0.21.1"
+rand = "0.9"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

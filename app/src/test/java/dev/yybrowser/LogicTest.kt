@@ -1,10 +1,14 @@
 package dev.yybrowser
 
+import dev.yybrowser.data.Cells
 import dev.yybrowser.data.Credential
 import dev.yybrowser.data.Credentials
 import dev.yybrowser.data.Groups
 import dev.yybrowser.data.SessionGroup
 import dev.yybrowser.data.LockCode
+import dev.yybrowser.data.ShotRule
+import dev.yybrowser.data.ShotWatch
+import dev.yybrowser.data.ShotWatch.Next
 import dev.yybrowser.data.Sites
 import dev.yybrowser.data.VaultIndex
 import dev.yybrowser.images.NotPictures
@@ -26,6 +30,90 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
+    /** 上から [part] の割合だけ、色 [b] で塗った画面 */
+    private fun cells(part: Float, a: Int = 0xFFFFFF, b: Int = 0x000000, rows: Int = 50) =
+        Cells(IntArray(Cells.WIDTH * Cells.EDGE * rows) { if (it / Cells.WIDTH < part * rows * Cells.EDGE) b else a })
+
+    @Test
+    fun comparesScreens() {
+        assertEquals(0f, cells(0.5f).changed(cells(0.5f)), 0f)
+        assertEquals(1f, cells(0.8f, b = 0xFF0000).changed(cells(0.8f, a = 0, b = 0x00FF00)), 0f)
+        // 余白は数えないが、ほとんど何もないページの小さな動きは小さいままにする
+        assertEquals(0.75f, cells(0.1f).changed(cells(0.4f)), 0.03f)
+        assertEquals(0.08f, cells(0.02f).changed(cells(0f)), 0.03f)
+        assertEquals(1f, cells(0.5f).changed(null), 0f)
+        // わずかな色の違いは数えない
+        assertEquals(0f, cells(0.5f).changed(cells(0.5f, b = 0x080808)), 0f)
+        // キーボードで低くなっても、残った所が同じなら変わっていない
+        assertEquals(0f, cells(0.4f, rows = 25).changed(cells(0.2f)), 0f)
+        assertTrue(cells(0f).blank)
+        assertFalse(cells(0.1f).blank)
+    }
+
+    @Test
+    fun ignoresWhatOnlyScrolled() {
+        // 行ごとに違う模様のページを、[top] 行目から見たところ
+        fun page(top: Int, seed: Int = 7) = Cells(IntArray(Cells.WIDTH * 400) { i ->
+            if (java.util.Random((i / Cells.WIDTH + top) / 3 * 100L + i % Cells.WIDTH / 16 + seed).nextInt(100) < 40) 0 else 0xFFFFFF
+        })
+        assertTrue(page(20).changed(page(0)) > 0.3f)
+        assertEquals(0.05f, page(20).fresh(page(0)), 0.03f)
+        assertEquals(0.05f, page(0).fresh(page(20)), 0.03f)
+        assertEquals(0.5f, page(200).fresh(page(0)), 0.03f)
+        assertTrue(page(0, seed = 99).fresh(page(0)) > 0.3f)
+        // 行の間隔が同じ文章のページ。語の並びだけが違う
+        fun text(top: Int) = Cells(IntArray(Cells.WIDTH * 400) { i ->
+            val y = i / Cells.WIDTH + top
+            if (y % 16 < 8 && java.util.Random(y / 16 * 7919L * 7919 + i % Cells.WIDTH / 12 * 104_729L).nextInt(10) < 7) 0x404040 else 0xFFFFFF
+        })
+        assertEquals(0.15f, text(60).fresh(text(0)), 0.05f)
+        assertTrue(text(4000).fresh(text(0)) > 0.3f)
+    }
+
+    @Test
+    fun takesWhenThePageSettles() {
+        val w = ShotWatch(ShotRule(seconds = 10), 0)
+        // 1 枚目は、読み込みが済んで落ち着いてから
+        assertEquals(Next.WAIT, w.step(0, cells(0f), true))
+        assertEquals(Next.WAIT, w.step(700, cells(0.5f), true))
+        assertEquals(Next.WAIT, w.step(1400, cells(0.5f), true))
+        assertEquals(Next.TAKE, w.step(2100, cells(0.5f), false))
+        // 小さな変化では撮らず、大きく変わって落ち着いたら撮る
+        assertEquals(Next.WAIT, w.step(2800, cells(0.6f), false))
+        assertEquals(Next.WAIT, w.step(3500, cells(0.6f), false))
+        assertEquals(Next.WAIT, w.step(4200, cells(0.9f), false))
+        assertEquals(Next.TAKE, w.step(4900, cells(0.9f), false))
+        // 動き続けるページは、しばらく待って撮る
+        var t = 5600L
+        while (w.step(t, cells(if (t / 700 % 2 == 0L) 0.1f else 0.3f), false) == Next.WAIT) t += 700
+        assertTrue("$t", t in 5600 + ShotWatch.PATIENCE..5600 + ShotWatch.PATIENCE + 700)
+        // 変わらなければ終える
+        assertEquals(Next.WAIT, w.step(t + 9900, cells(0.3f), false))
+        assertEquals(Next.IDLE, w.step(t + 10_000, cells(0.3f), false))
+    }
+
+    @Test
+    fun waitsForTheReturn() {
+        fun away() = ShotWatch(ShotRule(seconds = 10), 0).also {
+            it.step(0, cells(0.5f), false)
+            assertEquals(Next.TAKE, it.step(700, cells(0.5f), false))
+            // 離れたときから数え直す
+            assertEquals(Next.WAIT, it.step(9000, null, false))
+            assertTrue(it.away)
+        }
+        away().let {
+            assertEquals(Next.WAIT, it.step(18_000, cells(0.5f), false))
+            assertFalse(it.away)
+            // 戻っても、前と同じ画面なら撮らない
+            assertEquals(Next.WAIT, it.step(18_700, cells(0.5f), false))
+            assertEquals(Next.WAIT, it.step(19_400, cells(0.1f), false))
+            assertEquals(Next.TAKE, it.step(20_100, cells(0.1f), false))
+        }
+        assertEquals(Next.GONE, away().step(19_000, null, false))
+        // アプリが止められていて、過ぎてから戻った
+        assertEquals(Next.GONE, away().step(60_000, cells(0.1f), false))
+    }
+
     @Test
     fun checksGroupNames() {
         val groups = listOf(SessionGroup("1", "仕事"), SessionGroup("2", "家"))

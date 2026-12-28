@@ -72,6 +72,7 @@ import dev.yybrowser.data.Bookmark
 import dev.yybrowser.data.Credential
 import dev.yybrowser.data.Sites
 import dev.yybrowser.images.Downloads
+import dev.yybrowser.images.Shots
 import dev.yybrowser.web.Address
 import dev.yybrowser.web.Ads
 import dev.yybrowser.web.Ask
@@ -83,7 +84,7 @@ import kotlinx.coroutines.launch
 enum class Screen { WEB, TABS, SETTINGS, PASSWORDS, DOWNLOADS }
 
 @Composable
-fun Root(browser: Browser, downloads: Downloads, lock: AppLock) {
+fun Root(browser: Browser, downloads: Downloads, shots: Shots, lock: AppLock) {
     var screen by remember { mutableStateOf(Screen.WEB) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
@@ -95,7 +96,7 @@ fun Root(browser: Browser, downloads: Downloads, lock: AppLock) {
     Box(Modifier.fillMaxSize()) {
         val home = { screen = Screen.WEB }
         when (screen) {
-            Screen.WEB -> WebScreen(browser, downloads) { screen = it }
+            Screen.WEB -> WebScreen(browser, downloads, shots) { screen = it }
             Screen.TABS -> TabsScreen(browser, home)
             Screen.SETTINGS -> SettingsScreen(browser, lock::changeCode, home)
             Screen.PASSWORDS -> PasswordsScreen(browser, home)
@@ -110,7 +111,7 @@ fun Root(browser: Browser, downloads: Downloads, lock: AppLock) {
 }
 
 @Composable
-private fun WebScreen(browser: Browser, downloads: Downloads, go: (Screen) -> Unit) {
+private fun WebScreen(browser: Browser, downloads: Downloads, shots: Shots, go: (Screen) -> Unit) {
     val tab = browser.current ?: return
     BackHandler(tab.canGoBack || browser.tabs.size > 1) { if (!tab.back()) browser.close(tab) }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -129,7 +130,8 @@ private fun WebScreen(browser: Browser, downloads: Downloads, go: (Screen) -> Un
             }
         }
         LoginBar(browser, tab)
-        BottomBar(browser, downloads, tab, go)
+        ShotBar(shots)
+        BottomBar(browser, downloads, shots, tab, go)
     }
 }
 
@@ -286,13 +288,15 @@ private fun Bar(text: String, actions: @Composable () -> Unit) = Surface(color =
 }
 
 @Composable
-private fun BottomBar(browser: Browser, downloads: Downloads, tab: Tab, go: (Screen) -> Unit) = Row(
+private fun BottomBar(browser: Browser, downloads: Downloads, shots: Shots, tab: Tab, go: (Screen) -> Unit) = Row(
     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
 ) {
     val each = Modifier.weight(1f)
     var menu by remember { mutableStateOf(false) }
     var site by remember { mutableStateOf<String?>(null) }
     site?.let { SiteDialog(browser, it) { site = null } }
+    var shooting by remember { mutableStateOf<String?>(null) }
+    shooting?.let { ShotDialog(browser, shots, it) { shooting = null } }
     IconButton({ tab.web.goBack() }, each, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
     IconButton({ tab.web.goForward() }, each, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "進む") }
     IconButton({ browser.newTab(browser.beside(tab)) }, each) { Icon(Icons.Filled.Add, "新しいタブ") }
@@ -318,6 +322,8 @@ private fun BottomBar(browser: Browser, downloads: Downloads, tab: Tab, go: (Scr
                     )
                 }
                 item(if (tab.desktop) "スマートフォン版で表示" else "PC 版で表示") { tab.switchDesktop() }
+                item("スクリーンショットを撮る") { shots.one(tab) }
+                if (shots.run == null) Sites.clean(tab.url)?.let { host -> item("自動スクリーンショット") { shooting = host } }
                 Sites.clean(tab.url)?.let { host -> item("このサイトの保存先") { site = store.settings.site(host)?.key ?: host } }
                 item("別のセッションで開く") { browser.ask = Ask.OpenIn(tab.url, tab.space) }
                 HorizontalDivider()

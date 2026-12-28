@@ -29,6 +29,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.yybrowser.App
 import dev.yybrowser.BuildConfig
 import dev.yybrowser.images.Downloads
+import dev.yybrowser.images.Shots
 import dev.yybrowser.web.Address
 import dev.yybrowser.web.Browser
 import dev.yybrowser.web.Uploads
@@ -67,9 +68,10 @@ class MainActivity : ComponentActivity() {
         }
         b.newTab(url = urlOf(intent))
         val downloads = Downloads(b)
+        val shots = Shots(b, downloads)
         val l = AppLock(this, b)
         lock = l
-        setContent { Themed { CompositionLocalProvider(LocalLocked provides b.covered) { Root(b, downloads, l) } } }
+        setContent { Themed { CompositionLocalProvider(LocalLocked provides b.covered) { Root(b, downloads, shots, l) } } }
         l.engage()
     }
 

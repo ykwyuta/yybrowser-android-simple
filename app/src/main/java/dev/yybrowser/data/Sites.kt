@@ -13,9 +13,12 @@ object Sites {
         return ascii.takeIf { HOST.matches(it) && ('.' in it || it == "localhost") }
     }
 
+    /** [host] が [domain] か、そのサブドメインか */
+    fun within(host: String, domain: String) = host == domain || host.endsWith(".$domain")
+
     /** [host] に当てはまる設定。サブドメインも含み、より細かいものを優先する */
     fun find(host: String, all: Map<String, String>): Map.Entry<String, String>? =
-        all.entries.filter { host == it.key || host.endsWith("." + it.key) }.maxByOrNull { it.key.length }
+        all.entries.filter { within(host, it.key) }.maxByOrNull { it.key.length }
 
     const val UNSAFE = "\\/:*?\"<>|"
 

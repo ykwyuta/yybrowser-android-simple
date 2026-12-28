@@ -39,6 +39,7 @@ data class Settings(
     val lockCode: String = "",
     val lockFailures: Int = 0,
     val lockFailedAt: Long = 0,
+    val shot: ShotRule = ShotRule(),
 ) {
     fun site(host: String) = Sites.find(host, sites)
 }

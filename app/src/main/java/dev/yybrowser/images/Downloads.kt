@@ -41,6 +41,8 @@ class Downloads(private val browser: Browser) {
         val cookie: String?, val cookies: CookieManager,
         /** ページの中にしかないデータ（blob: など）を移す先と、移す処理。足したときに始める */
         val data: File?, private val load: (Job.() -> Deferred<Unit>)?,
+        /** 自動で足したもの。1 件ずつは知らせず、済んだら一覧にも残さない */
+        val quiet: Boolean = false,
     ) {
         val site = Sites.clean(Ads.hostOf(page)).orEmpty()
         var state by mutableStateOf(State.WAITING)
@@ -105,13 +107,24 @@ class Downloads(private val browser: Browser) {
             name ?: if (web) android.webkit.URLUtil.guessFileName(src, null, null).removeSuffix(".bin") else "画像",
             tab.pageOf(src), src, type, image, tab.space,
             if (web) tab.cookies.getCookie(src) else null, tab.cookies,
-            if (web) null else { temp.mkdirs(); File.createTempFile("page", null, temp) },
+            if (web) null else newFile(),
             if (web) null else { -> browser.scope.async { browser.readLocal(tab, src, data!!) { at, size -> if (stop) throw Stopped(); received = at; total = size } } },
         )
-        jobs.add(job.start())
+        put(job.start())
         browser.notice(if (live > 1) "ダウンロードに追加しました（残り $live 件）" else "ダウンロードしています: ${job.name}")
+    }
+
+    /** 撮ったスクリーンショットを足す。ファイルは、保存が済むか一覧から外すと消える */
+    fun add(shot: Shot, quiet: Boolean = false): Job =
+        Job(shot.name, shot.page, "", "image/png", true, shot.tab.space, null, shot.tab.cookies, shot.file, null, quiet).also(::put)
+
+    private fun put(job: Job) {
+        jobs.add(job)
         kick()
     }
+
+    /** アプリ専用の一時置き場の、新しいファイル。残っても次の起動で消える */
+    fun newFile(): File { temp.mkdirs(); return File.createTempFile("page", null, temp) }
 
     fun stop(job: Job) {
         // 保存を終えていれば間に合わない。結果は進めている側が決める
@@ -171,8 +184,9 @@ class Downloads(private val browser: Browser) {
         job.note = ""
         try {
             val result = if (job.image) image(job) else file(job)
-            saved++
+            if (!job.quiet) saved++
             end(job, State.DONE, result)
+            if (job.quiet) { jobs.remove(job); return }
             if (saved == 1 && live == 0) browser.notice("$result: ${job.name}")
         } catch (e: Stopped) {
             end(job, State.STOPPED)
@@ -311,7 +325,9 @@ class Downloads(private val browser: Browser) {
         } else {
             val out = ByteArrayOutputStream()
             copy(job, input, out, Picture.MAX_BYTES)
-            job.picture = Picture.of(out.toByteArray(), job.src, disposition, type)
+            val bytes = out.toByteArray()
+            // スクリーンショットは URL がなく、名前を決めてある
+            job.picture = if (job.src.isEmpty()) Picture.named(job.name, bytes) else Picture.of(bytes, job.src, disposition, type)
         }
     }
 

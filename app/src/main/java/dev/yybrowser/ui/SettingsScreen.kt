@@ -61,7 +61,11 @@ fun SettingsScreen(browser: Browser, changeCode: () -> Unit, back: () -> Unit) =
         Section("表示")
         SwitchRow("グレースケールで表示", s.grayscale, "ページも画像も動画も、アプリの画面をすべて白黒の濃淡で見せます。保存する画像の色は変わりません") { v ->
             store.update { it.copy(grayscale = v) }
-            Grayscale.on = v
+            Grayscale.apply(store.settings)
+        }
+        if (s.grayscale) SwitchRow("白黒を反転する", s.grayscaleInvert, "白い所を黒く、黒い所を白く見せます。写真や動画も反転します。保存する画像は変わりません") { v ->
+            store.update { it.copy(grayscaleInvert = v) }
+            Grayscale.apply(store.settings)
         }
 
         Section("音")

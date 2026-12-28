@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
 
         val app = application as App
-        Grayscale.on = app.store.settings.grayscale
+        Grayscale.apply(app.store.settings)
         Grayscale.cover(window.decorView)
         if (!app.supported) {
             setContent { Themed { UpdateNeeded(::openWebViewPage) } }
@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         val shots = Shots(b, downloads)
         val l = AppLock(this, b)
         lock = l
-        setContent { Themed { CompositionLocalProvider(LocalLocked provides b.covered) { Root(b, downloads, shots, l) } } }
+        setContent { BarIcons(window); Themed { CompositionLocalProvider(LocalLocked provides b.covered) { Root(b, downloads, shots, l) } } }
         l.engage()
     }
 

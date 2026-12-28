@@ -26,6 +26,8 @@ data class Settings(
     val sound: Boolean = false,
     /** 画面から色を抜く */
     val grayscale: Boolean = false,
+    /** 色を抜いた画面の、白と黒を入れ替える */
+    val grayscaleInvert: Boolean = false,
     val adblock: Boolean = true,
     /** 広告を止めないサイト（ホスト名。サブドメインも含む） */
     val adAllow: Set<String> = emptySet(),

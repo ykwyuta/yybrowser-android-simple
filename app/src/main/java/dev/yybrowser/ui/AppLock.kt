@@ -6,7 +6,6 @@ import android.hardware.biometrics.BiometricManager.Authenticators
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.activity.addCallback
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,15 +134,7 @@ class AppLock(private val activity: ComponentActivity, private val browser: Brow
         }
         setContentView(ComposeView(activity).apply {
             setContent {
-                val dark = isSystemInDarkTheme()
-                LaunchedEffect(dark) {
-                    window?.let { w ->
-                        WindowCompat.getInsetsController(w, w.decorView).run {
-                            isAppearanceLightStatusBars = !dark
-                            isAppearanceLightNavigationBars = !dark
-                        }
-                    }
-                }
+                BarIcons(window)
                 Themed { key(round) { LockScreen() } }
             }
         })

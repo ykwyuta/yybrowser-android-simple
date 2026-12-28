@@ -1,6 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 盾の中の山並み -->
+    <!-- 盾の中の地球儀。1 色で塗られるテーマアイコンでも見えるよう、色ではなく抜きで描く -->
     <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-        android:pathData="M54,28 L76,36 L76,54 C76,67 67,76 54,81 C41,76 32,67 32,54 L32,36 Z M37,57 L47,45 L54,54 L60,48 L71,59 C69,67 63,72 54,75.5 C45,72 39,66 37,57 Z" />
+        android:pathData="M54,28 L76,36 L76,54 C76,67 67,76 54,81 C41,76 32,67 32,54 L32,36 Z M39,53 A15,15 0 1,0 69,53 A15,15 0 1,0 39,53 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.4"
+        android:pathData="M47,53 A7,15 0 1,0 61,53 A7,15 0 1,0 47,53 Z M39,53 L69,53 M39.5,45 L68.5,45 M39.5,61 L68.5,61" />
 </vector>

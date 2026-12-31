@@ -12,9 +12,13 @@ import dev.yybrowser.data.ShotWatch
 import dev.yybrowser.data.ShotWatch.Next
 import dev.yybrowser.data.Sites
 import dev.yybrowser.data.VaultIndex
+import dev.yybrowser.images.Area
+import dev.yybrowser.images.Crop
+import dev.yybrowser.images.Frame
 import dev.yybrowser.images.NotPictures
 import dev.yybrowser.images.Picture
 import dev.yybrowser.images.PictureZip
+import dev.yybrowser.images.Saved
 import dev.yybrowser.images.head
 import dev.yybrowser.net.Http
 import dev.yybrowser.web.Uploads
@@ -354,5 +358,37 @@ class LogicTest {
         assertFalse(Picture.unknown("a.pdf", "application/octet-stream") || Picture.unknown("a.bin", "text/plain"))
         assertTrue(Picture.likely("a", "image/png") && Picture.likely("a.JPG", "application/octet-stream") && Picture.likely("a.webp", null))
         assertFalse(Picture.likely("a.png", "application/zip") || Picture.likely("a.svg", "image/svg+xml") || Picture.likely("a.pdf", null) || Picture.likely("a", null))
+    }
+
+    @Test
+    fun cropsWithinPicture() {
+        val (w, h) = 1000f to 800f
+        val f = Frame(100f, 100f, 500f, 400f)
+        assertEquals(Frame(600f, 0f, 1000f, 300f), f.drag(0, 0, 9000f, -9000f, w, h, 50f))
+        assertEquals(Frame(450f, 100f, 500f, 800f), f.drag(-1, 1, 9000f, 9000f, w, h, 50f))
+        assertEquals(Frame(100f, 0f, 500f, 400f), f.drag(0, -1, 50f, -9000f, w, h, 50f))
+        assertEquals(listOf(null, -1, 0, 1, null), listOf(60f, 90f, 300f, 510f, 540f).map { Frame.side(it, 100f, 500f, 30f) })
+        // 小さな枠でも、中を押せば動かせる
+        assertEquals(0, Frame.side(110f, 100f, 120f, 30f))
+
+        val square = Frame.largest(w, h, 1f)
+        assertEquals(Frame(100f, 0f, 900f, 800f), square)
+        assertEquals(Frame(100f, 0f, 500f, 400f), square.zoom(2f, 100f, 0f, w, h))
+        // 縮めすぎても枠を覆い、拡大は上限で止まる
+        assertEquals(square, square.zoom(0.1f, 500f, 400f, w, h))
+        assertEquals(80f, square.zoom(1000f, 500f, 400f, w, h).width, 0.01f)
+        assertEquals(Frame(200f, 0f, 1000f, 800f), square.at(9000f, 9000f, w, h))
+
+        assertEquals(Area(0, 0, 1000, 800), Frame.largest(w, h, null).pixels(1000, 800, null))
+        for (r in listOf(1f, 16f / 9, 0.8f)) for (z in listOf(1f, 1.37f, 3.3f)) {
+            val a = Frame.largest(w, h, r).zoom(z, 333f, 222f, w, h).pixels(1000, 800, r)
+            assertTrue(a.x >= 0 && a.y >= 0 && a.x + a.width <= 1000 && a.y + a.height <= 800)
+            assertEquals(a.width / r, a.height.toFloat(), 0.51f)
+        }
+        assertEquals(Area(0, 0, 1, 1), Frame(0f, 0f, 0.1f, 0.1f).pixels(1, 1, null))
+        assertEquals(listOf("a_trim.png", "a_trim.png", "a.b_trim.jpg", "a_trim"), listOf("a.png", "a_trim.png", "a.b.jpg", "a").map(Crop::name))
+        assertEquals(0.8f, Crop.ratio("1080", "1350")!!, 0.001f)
+        assertEquals(listOf(null, null, null, null), listOf(Crop.ratio("0", "1"), Crop.ratio("1", "0"), Crop.ratio("a", "1"), Crop.ratio("100", "1")))
+        assertEquals(listOf("", "旅行/1"), listOf("Pictures/yybrowser/", "Pictures/yybrowser/旅行/1/").map(Saved::dirOf))
     }
 }

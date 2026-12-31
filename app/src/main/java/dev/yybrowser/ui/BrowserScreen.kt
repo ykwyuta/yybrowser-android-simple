@@ -82,7 +82,7 @@ import dev.yybrowser.web.Space
 import dev.yybrowser.web.Tab
 import kotlinx.coroutines.launch
 
-enum class Screen { WEB, TABS, SETTINGS, PASSWORDS, DOWNLOADS }
+enum class Screen { WEB, TABS, SETTINGS, PASSWORDS, DOWNLOADS, SAVED }
 
 @Composable
 fun Root(browser: Browser, downloads: Downloads, shots: Shots, lock: AppLock) {
@@ -102,6 +102,7 @@ fun Root(browser: Browser, downloads: Downloads, shots: Shots, lock: AppLock) {
             Screen.SETTINGS -> SettingsScreen(browser, lock::changeCode, home)
             Screen.PASSWORDS -> PasswordsScreen(browser, home)
             Screen.DOWNLOADS -> DownloadsScreen(downloads, home)
+            Screen.SAVED -> SavedScreen(browser, home)
         }
         BackHandler(screen != Screen.WEB, home)
         if (downloads.active) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).safeDrawingPadding())
@@ -332,6 +333,7 @@ private fun BottomBar(browser: Browser, downloads: Downloads, shots: Shots, tab:
             }
             for (space in listOf(Space.Private, Space.Normal) - browser.beside(tab)) item("${browser.label(space)}のタブを開く") { browser.newTab(space) }
             item(if (downloads.live > 0) "ダウンロード（残り ${downloads.live} 件）" else "ダウンロード") { go(Screen.DOWNLOADS) }
+            item("画像をトリミング") { go(Screen.SAVED) }
             item("認証情報") { go(Screen.PASSWORDS) }
             item("設定") { go(Screen.SETTINGS) }
             HorizontalDivider()

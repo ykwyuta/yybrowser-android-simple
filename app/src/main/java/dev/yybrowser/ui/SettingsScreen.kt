@@ -83,7 +83,7 @@ fun SettingsScreen(browser: Browser, changeCode: () -> Unit, back: () -> Unit) =
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     HorizontalDivider(Modifier.padding(top = 16.dp))
     Text(title, Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
 }

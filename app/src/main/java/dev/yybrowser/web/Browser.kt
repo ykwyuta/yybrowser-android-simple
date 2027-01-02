@@ -20,6 +20,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import dev.yybrowser.App
+import dev.yybrowser.data.Network
 import dev.yybrowser.data.PrivateKeep
 import dev.yybrowser.data.SessionGroup
 import dev.yybrowser.data.Store
@@ -55,6 +56,7 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
     val store = app.store
     val ads = app.ads
     val chromeVersion = app.chromeVersion
+    val routeScript = activity.assets.open("routes.js").bufferedReader().use { r -> r.readText().let { it.substring(it.indexOf("(R) =>")) } }
     val pageScript = activity.assets.open("page.js").bufferedReader().use { it.readText() }
 
     val tabs = mutableStateListOf<Tab>()
@@ -87,9 +89,10 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
 
     init {
         ProfileStore.getInstance().run {
-            watch(getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME))
+            watch(getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME), Space.Normal)
         }
         refreshVault()
+        app.gateway.report = { text -> scope.launch { notice(text) } }
     }
 
     fun notice(text: String) {
@@ -102,12 +105,12 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
 
     // ---- タブ ----
 
-    private fun watch(p: Profile) = p.serviceWorkerController.setServiceWorkerClient(Tab.serviceWorker(ads))
+    private fun watch(p: Profile, space: Space) = p.serviceWorkerController.setServiceWorkerClient(Tab.serviceWorker(ads, app.gateway, space))
 
     private fun profileOf(space: Space): Profile = ProfileStore.getInstance().run {
         when (space) {
             Space.Normal -> getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME)
-            is Space.Group -> getOrCreateProfile(GROUP_PREFIX + space.id).also(::watch)
+            is Space.Group -> getOrCreateProfile(GROUP_PREFIX + space.id).also { watch(it, space) }
             Space.Private -> privateProfile ?: openPrivate()
         }
     }.also { if (space != Space.Private) kept += it.cookieManager }
@@ -117,7 +120,7 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
         val name = store.settings.privateProfile.ifEmpty { PRIVATE_PREFIX + UUID.randomUUID() }
         return ProfileStore.getInstance().getOrCreateProfile(name).also {
             privateProfile = it
-            watch(it)
+            watch(it, Space.Private)
             usePrivate()
         }
     }
@@ -167,6 +170,7 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
         current?.takeIf { it !== tab }?.web?.onPause()
         if (!covered) tab.web.onResume() else tab.web.onPause()
         current = tab
+        app.gateway.show(tab.space, tab.url)
         loginOffer = null
     }
 
@@ -260,6 +264,7 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
     fun removeGroup(id: String) {
         // 途中でアプリが終わっても、次の起動で残りを消せるよう、先に書く
         store.update { s -> s.copy(groups = s.groups.filterNot { it.id == id }, goneGroups = s.goneGroups + id) }
+        changeNetwork { it.copy(spaces = it.spaces - Space.Group(id).key) }
         clearGroup(id)
     }
 
@@ -310,6 +315,13 @@ class Browser(val activity: Activity, val app: App, val scope: CoroutineScope) {
         if (shown) select(fresh)
         // 落ちるページを読み直し続けないよう、開き直すのは利用者に任せる
         notice("ページが落ちました。もう一度開いてください: ${tab.url}")
+    }
+
+    /** プロキシ・DNS・リバースプロキシの設定を変える */
+    fun changeNetwork(change: (Network) -> Network) {
+        store.update { it.copy(network = change(it.network)) }
+        app.gateway.apply()
+        tabs.forEach { it.applyProxy() }
     }
 
     fun applySound() = tabs.forEach { it.applySound() }

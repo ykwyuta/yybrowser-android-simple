@@ -10,6 +10,7 @@ import android.os.Message
 import android.view.View
 import android.view.ViewStructure
 import android.view.autofill.AutofillManager
+import android.webkit.ClientCertRequest
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.Profile
+import androidx.webkit.ScriptHandler
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -120,9 +122,28 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
         WebViewCompat.addDocumentStartJavaScript(this, browser.pageScript, setOf("*"))
     }
 
+    private var noRtc: ScriptHandler? = null
+    private var routes: ScriptHandler? = null
+    private var patch: Pair<String, Set<String>>? = null
+
     init {
         applySound()
+        applyProxy()
         applyUserAgent()
+    }
+
+    /** プロキシとリバースプロキシのためのスクリプトを、設定に合わせて差し込む。WebRTC はプロキシを通らず、元の IP アドレスを相手に伝えるので、プロキシを使う間は使わせない。 */
+    fun applyProxy() {
+        val on = browser.store.settings.network.proxied
+        if (on && noRtc == null) noRtc = WebViewCompat.addDocumentStartJavaScript(
+            web, "for(const k of['RTCPeerConnection','webkitRTCPeerConnection'])try{delete window[k]}catch{}", setOf("*"),
+        ) else if (!on) { noRtc?.remove(); noRtc = null }
+        // ページの CSP に止められないよう、転送するときではなく、ここで差し込む
+        val next = browser.app.gateway.patch(browser.routeScript)
+        if (next == patch) return
+        routes?.remove()
+        routes = next?.let { (script, origins) -> WebViewCompat.addDocumentStartJavaScript(web, script, origins) }
+        patch = next
     }
 
     fun applySound() = WebViewCompat.setAudioMuted(web, !browser.store.settings.sound)
@@ -172,7 +193,8 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
     fun load(target: String) {
         url = target
         crashed = false
-        web.loadUrl(target)
+        // 中継の用意ができる前に読むと、プロキシを通らずに出てしまう
+        browser.app.gateway.whenReady { if (!gone) web.loadUrl(target) }
     }
 
     /** [src] を見つけたページ。画像だけを開いたタブや、ダウンロードのために開いた空のタブなら、開いた元のページ */
@@ -181,7 +203,10 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
     /** 戻る先がなければ false */
     fun back(): Boolean = web.canGoBack().also { if (it) web.goBack() }
 
+    private var gone = false
+
     fun destroy() {
+        gone = true
         uploads.deleteRecursively()
         (web.parent as? android.view.ViewGroup)?.removeView(web)
         web.stopLoading()
@@ -313,10 +338,15 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
             page = u
             // 続く要求より先に、ここで数え直す（onPageStarted は遅れて届くことがある）
             counter.set(0)
+            browser.app.gateway.expect(space, u, u)
+            web.post { if (browser.current === this) browser.app.gateway.show(space, u) }
             web.post { blocked = counter.get() }
             return null
         }
-        if (!browser.ads.blocks(u, page, Ads.kinds(u, request.requestHeaders))) return null
+        if (!browser.ads.blocks(u, page, Ads.kinds(u, request.requestHeaders))) {
+            browser.app.gateway.expect(space, page, u)
+            return null
+        }
         counter.incrementAndGet()
         web.post { blocked = counter.get() }
         return blockedResponse()
@@ -335,6 +365,7 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
 
         override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
             page = u
+            if (browser.current === this@Tab) browser.app.gateway.show(space, u)
             if (fresh == Fresh.ASKED) fresh = Fresh.LOADING
             hasLogin = false
             asksNewPassword = false
@@ -355,12 +386,17 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) = refresh()
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            // 自分の証明局が、このサイトのために作ったもの
+            if (browser.app.gateway.trusts(error)) return handler.proceed()
             handler.cancel()
             browser.notice("証明書に問題があるため、接続を止めました: ${Ads.hostOf(error.url)}")
         }
 
-        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) =
-            browser.askHttpAuth(this@Tab, handler, host, realm.orEmpty())
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
+            if (!browser.app.gateway.login(handler, host, realm, space)) browser.askHttpAuth(this@Tab, handler, host, realm.orEmpty())
+        }
+
+        override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) = browser.app.gateway.identify(request)
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             crashed = true
@@ -405,11 +441,13 @@ class Tab(private val browser: Browser, val space: Space, private val profile: P
         fun blockedResponse() = WebResourceResponse("text/plain", "utf-8", 403, "Blocked by yybrowser", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
         /** Service Worker の要求にも広告ブロックを効かせる。どのページのものかは Referer から推し量る。 */
-        fun serviceWorker(ads: Ads) = object : ServiceWorkerClient() {
+        fun serviceWorker(ads: Ads, gateway: Gateway, space: Space) = object : ServiceWorkerClient() {
             override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
                 val u = request.url.toString()
                 val from = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: return null
-                return if (ads.blocks(u, from, Ads.kinds(u, request.requestHeaders))) blockedResponse() else null
+                if (ads.blocks(u, from, Ads.kinds(u, request.requestHeaders))) return blockedResponse()
+                gateway.expect(space, from, u)
+                return null
             }
         }
     }

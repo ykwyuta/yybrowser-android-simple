@@ -46,6 +46,7 @@ data class Settings(
     val lockFailures: Int = 0,
     val lockFailedAt: Long = 0,
     val shot: ShotRule = ShotRule(),
+    val network: Network = Network(),
 ) {
     fun site(host: String) = Sites.find(host, sites)
 }

@@ -68,7 +68,7 @@ fun TabsScreen(browser: Browser, back: () -> Unit) {
     }
 }
 
-private enum class Doing { RENAME, CLEAR, REMOVE }
+private enum class Doing { RENAME, PROXY, CLEAR, REMOVE }
 
 @Composable
 private fun Header(browser: Browser, space: Space, group: SessionGroup?, count: Int, back: () -> Unit) {
@@ -90,12 +90,14 @@ private fun Header(browser: Browser, space: Space, group: SessionGroup?, count: 
                 @Composable
                 fun item(text: String, what: Doing) = DropdownMenuItem({ Text(text) }, { menu = false; doing = what })
                 item("名前を変える", Doing.RENAME)
+                if (browser.app.gateway.supported) item("プロキシ", Doing.PROXY)
                 item("ログインとデータを消す", Doing.CLEAR)
                 item("グループを削除", Doing.REMOVE)
             }
         }
         when (doing) {
             Doing.RENAME -> GroupName(browser, group, done) { browser.renameGroup(group.id, it) }
+            Doing.PROXY -> SpaceProxyDialog(browser, space, done)
             Doing.CLEAR -> Confirm(
                 "ログインとデータを消す", "「$name」のタブをすべて閉じ、Cookie・ログインの状態・保存データを消します。グループは残ります。", "消す", done,
             ) { browser.clearGroup(group.id); browser.notice("「$name」のデータを消しました") }

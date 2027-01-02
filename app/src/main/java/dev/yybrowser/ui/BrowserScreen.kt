@@ -82,7 +82,7 @@ import dev.yybrowser.web.Space
 import dev.yybrowser.web.Tab
 import kotlinx.coroutines.launch
 
-enum class Screen { WEB, TABS, SETTINGS, PASSWORDS, DOWNLOADS, SAVED }
+enum class Screen { WEB, TABS, SETTINGS, PASSWORDS, DOWNLOADS, SAVED, NETWORK }
 
 @Composable
 fun Root(browser: Browser, downloads: Downloads, shots: Shots, lock: AppLock) {
@@ -103,6 +103,7 @@ fun Root(browser: Browser, downloads: Downloads, shots: Shots, lock: AppLock) {
             Screen.PASSWORDS -> PasswordsScreen(browser, home)
             Screen.DOWNLOADS -> DownloadsScreen(downloads, home)
             Screen.SAVED -> SavedScreen(browser, home)
+            Screen.NETWORK -> NetworkScreen(browser, home)
         }
         BackHandler(screen != Screen.WEB, home)
         if (downloads.active) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).safeDrawingPadding())
@@ -299,6 +300,8 @@ private fun BottomBar(browser: Browser, downloads: Downloads, shots: Shots, tab:
     site?.let { SiteDialog(browser, it) { site = null } }
     var shooting by remember { mutableStateOf<String?>(null) }
     shooting?.let { ShotDialog(browser, shots, it) { shooting = null } }
+    var proxying by remember { mutableStateOf<String?>(null) }
+    proxying?.let { SiteProxyDialog(browser, it) { proxying = null } }
     IconButton({ tab.web.goBack() }, each, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "戻る") }
     IconButton({ tab.web.goForward() }, each, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "進む") }
     IconButton({ browser.newTab(browser.beside(tab)) }, each) { Icon(Icons.Filled.Add, "新しいタブ") }
@@ -328,6 +331,8 @@ private fun BottomBar(browser: Browser, downloads: Downloads, shots: Shots, tab:
                 item("スクリーンショットを撮る") { shots.one(tab) }
                 if (shots.run == null) Sites.clean(tab.url)?.let { host -> item("自動スクリーンショット") { shooting = host } }
                 Sites.clean(tab.url)?.let { host -> item("このサイトの保存先") { site = store.settings.site(host)?.key ?: host } }
+                // リバースプロキシの名前は、いつもこのブラウザが受ける
+                if (browser.app.gateway.supported && !store.settings.network.hosts(Ads.hostOf(tab.url))) Sites.clean(tab.url)?.let { host -> item("このサイトのプロキシ") { proxying = host } }
                 item("別のセッションで開く") { browser.ask = Ask.OpenIn(tab.url, tab.space) }
                 HorizontalDivider()
             }
@@ -335,6 +340,7 @@ private fun BottomBar(browser: Browser, downloads: Downloads, shots: Shots, tab:
             item(if (downloads.live > 0) "ダウンロード（残り ${downloads.live} 件）" else "ダウンロード") { go(Screen.DOWNLOADS) }
             item("画像をトリミング") { go(Screen.SAVED) }
             item("認証情報") { go(Screen.PASSWORDS) }
+            item("プロキシと DNS") { go(Screen.NETWORK) }
             item("設定") { go(Screen.SETTINGS) }
             HorizontalDivider()
             item("プライベートのデータを消す") { browser.endPrivate(); browser.notice("プライベートのタブとデータを消しました") }

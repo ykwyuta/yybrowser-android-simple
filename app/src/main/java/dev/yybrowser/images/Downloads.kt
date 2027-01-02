@@ -225,7 +225,7 @@ class Downloads(private val browser: Browser) {
         withContext(Dispatchers.IO) {
             saveShared(app, image = false, job.name, type, dir) { out ->
                 if (local != null) local.inputStream().use { copy(job, it, out) } else {
-                    val c = Http.get(job.src, job.cookies, job.page, firstCookie = job.cookie)
+                    val c = Http.get(job.src, job.cookies, job.page, firstCookie = job.cookie, space = job.space.key)
                     try {
                         job.total = c.contentLengthLong
                         c.inputStream.use { copy(job, it, out) }
@@ -298,7 +298,7 @@ class Downloads(private val browser: Browser) {
         val local = job.local()
         withContext(Dispatchers.IO) {
             if (local != null) return@withContext take(job, local.inputStream(), null, null)
-            val c = Http.get(job.src, job.cookies, job.page, if (job.quick) IMAGES else "*/*", firstCookie = job.cookie)
+            val c = Http.get(job.src, job.cookies, job.page, if (job.quick) IMAGES else "*/*", firstCookie = job.cookie, space = job.space.key)
             try {
                 job.total = c.contentLengthLong
                 take(job, c.inputStream, c.getHeaderField("Content-Disposition"), c.contentType)

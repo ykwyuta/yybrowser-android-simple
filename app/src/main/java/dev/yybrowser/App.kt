@@ -12,6 +12,7 @@ import dev.yybrowser.net.Http
 import dev.yybrowser.ui.Clip
 import dev.yybrowser.web.Ads
 import dev.yybrowser.web.Browser
+import dev.yybrowser.web.Gateway
 import dev.yybrowser.web.Uploads
 import dev.yybrowser.web.UserAgent
 import java.io.File
@@ -28,6 +29,7 @@ class App : Application() {
     val vault by lazy { Vault(this) }
     val lockCode by lazy { LockCode(store) }
     val clip by lazy { Clip(this) }
+    val gateway by lazy { Gateway(this) }
     val ads by lazy { Ads(File(filesDir, "filters"), store) }
 
     /** 音を切る・プライベートの分離などに要る機能がそろっているか。欠けていれば使わせない */
@@ -45,6 +47,7 @@ class App : Application() {
         // 前回の終わり方によらず、残っているプライベートのデータを消す
         Browser.sweep(store)
         Uploads.sweep(this)
+        gateway.start()
         ads.start()
         v
     }
